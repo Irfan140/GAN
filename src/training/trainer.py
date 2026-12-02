@@ -1,7 +1,7 @@
 """The adversarial training loop and its per-batch helpers.
 
-The update order matches the training notebook: D on real, D on fake, then G
-through the updated discriminator. Keep that order when changing this module.
+The update order is D on real, D on fake, then G through the updated
+discriminator. Keep that order when changing this module.
 """
 
 from __future__ import annotations
@@ -176,7 +176,7 @@ class GANTrainer:
         return self.history
 
     def _train_batch(self, real: torch.Tensor) -> dict[str, float]:
-        """Apply one D update and one G update, matching the notebook order."""
+        """Apply one D update and one G update in the adversarial order."""
         netD = self.discriminator
         netG = self.generator
         real = real.to(self.device, non_blocking=True)

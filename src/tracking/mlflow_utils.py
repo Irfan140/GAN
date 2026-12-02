@@ -136,21 +136,18 @@ class MLflowTracker:
         self._mlflow = mlflow
         try:
             mlflow.set_tracking_uri(self.tracking_uri)
-            selected_experiment = (
-                os.getenv("MLFLOW_EXPERIMENT_NAME") or experiment_name
-            )
             if self.artifact_location:
                 client = mlflow.tracking.MlflowClient()
-                if client.get_experiment_by_name(selected_experiment) is None:
+                if client.get_experiment_by_name(experiment_name) is None:
                     try:
                         client.create_experiment(
-                            name=selected_experiment,
+                            name=experiment_name,
                             artifact_location=self.artifact_location,
                         )
                     except mlflow.exceptions.MlflowException:
-                        if client.get_experiment_by_name(selected_experiment) is None:
+                        if client.get_experiment_by_name(experiment_name) is None:
                             raise
-            mlflow.set_experiment(selected_experiment)
+            mlflow.set_experiment(experiment_name)
         except Exception as error:
             self._disable_tracking("configure", error)
 

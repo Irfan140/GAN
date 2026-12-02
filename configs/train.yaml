@@ -1,4 +1,4 @@
-# Main training configuration. GAN training is single-process and single-GPU.
+# Training uses one GPU per run; Optuna can run one independent trial per GPU.
 experiment_name: dcgan-mnist
 seed: 1
 device: auto
@@ -37,12 +37,6 @@ artifacts:
   loss_curve: outputs/loss_curve.png
   history: outputs/history.json
 
-inference:
-  num_samples: 16
-  grid_rows: 4
-  seed: 42
-  output_path: output/generated.png
-
 evaluation:
   num_samples: 16
   grid_rows: 4
@@ -59,6 +53,7 @@ tuning:
   n_trials: 20
   epochs: 10
   study_name: dcgan-tuning
+  max_parallel_trials: null # null uses one worker per visible CUDA GPU
   journal_path: experiments/optuna.log
   best_params_path: experiments/best_params.json
   timeout_seconds: null

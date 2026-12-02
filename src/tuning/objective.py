@@ -1,4 +1,4 @@
-"""Optuna objective for tuning the DCGAN on a single GPU."""
+"""Optuna objective for one single-GPU DCGAN tuning trial."""
 
 from __future__ import annotations
 

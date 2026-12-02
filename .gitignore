@@ -2,12 +2,7 @@
 /data/
 
 # Model outputs and checkpoints
-outputs/*
-!outputs/checkpoints/
-outputs/checkpoints/*
-!outputs/checkpoints/.gitkeep
-output/
-/weights/
+/outputs/
 
 # MLflow and Optuna tracking
 experiments/mlruns/

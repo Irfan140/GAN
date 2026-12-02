@@ -16,6 +16,6 @@ def get_device(preference: str = "auto") -> torch.device:
 
 
 def configure_backends(device: torch.device) -> None:
-    """Enable cuDNN benchmarking on CUDA, as in the training notebook."""
+    """Enable cuDNN benchmarking when training on CUDA."""
     if device.type == "cuda":
         torch.backends.cudnn.benchmark = True

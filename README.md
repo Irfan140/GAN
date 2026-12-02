@@ -6,7 +6,7 @@ A modular PyTorch DCGAN that generates 64x64 grayscale handwritten digits from a
 
 *Generator samples from a fixed noise vector as training progresses.*
 
-The current configuration uses [MNIST](https://pytorch.org/vision/stable/generated/torchvision.datasets.MNIST.html), downloaded automatically by `torchvision`. The original training notebook is kept in `GAN_implementation.ipynb` for reference; the reusable implementation lives in `src/`.
+The current configuration uses [MNIST](https://pytorch.org/vision/stable/generated/torchvision.datasets.MNIST.html), downloaded automatically by `torchvision`. The reusable implementation lives in `src/`.
 
 ## Dataset and model
 
@@ -17,7 +17,7 @@ Training uses the MNIST training split with two preprocessing steps:
 
 The Generator maps a 100-dimensional latent vector to a 1x64x64 image with `ConvTranspose2d`, `BatchNorm2d`, `ReLU`, and a final `Tanh`. The Discriminator uses `Conv2d`, `LeakyReLU(0.2)`, and a final `Sigmoid`. Trained state dicts are written to `outputs/weights/` and are not committed to the repository.
 
-The adversarial loop follows the notebook order: update D on a real batch, update D on a generated batch, then update G through the updated discriminator. Both networks use binary cross-entropy.
+The adversarial loop updates D on a real batch, updates D on a generated batch, then updates G through the updated discriminator. Both networks use binary cross-entropy.
 
 | Parameter | Value |
 | --- | --- |
@@ -33,22 +33,21 @@ The adversarial loop follows the notebook order: update D on a real batch, updat
 
 ## GPU and training modes
 
-The GAN trains in one process on one GPU. The D and G updates are inherently sequential, so this project does not use DDP.
+Each GAN training run uses one process on one GPU. The D and G updates are inherently sequential, so this project does not use DDP. Optuna tuning launches isolated worker processes, one per visible GPU by default; each worker runs trials on its assigned GPU.
 
 | Command | GPU use | What it does |
 | --- | --- | --- |
 | `python train.py` | One GPU, or CPU when CUDA is unavailable | Runs the configured training session |
-| `python tune.py` | One GPU per trial, trials run sequentially | Runs Optuna trials, then trains the best configuration |
+| `python tune.py` | One GPU per worker; workers run trials concurrently | Runs Optuna trials, then trains the best configuration on one GPU |
 | `python evaluate.py` | One GPU, or CPU | Generates samples and scores them with the discriminator |
-| `python inference.py` | CPU | Generates `output/generated.png` from the trained weights in `outputs/weights/` |
 
-The default config trains for five epochs. Tuning runs 20 trials with ten epochs per trial and then runs the final five-epoch training. Best parameters are saved to `experiments/best_params.json`.
+The default config trains for five epochs. Tuning runs 20 trials with ten epochs per trial, using one worker per visible GPU by default, then runs the final five-epoch training on one GPU. Set `tuning.max_parallel_trials` to cap the number of concurrent workers. Best parameters are saved to `experiments/best_params.json`.
 
 ## Configuration and credentials
 
 - `configs/data.yaml`: dataset, data path, image size, channels, normalisation, workers, and memory settings.
 - `configs/model.yaml`: latent dimension, network widths, LeakyReLU slope, and weight initialisation.
-- `configs/train.yaml`: epochs, batch size, learning rate, Adam betas, loss, logging and sampling intervals, checkpoint paths, inference and evaluation paths, MLflow, and Optuna settings.
+- `configs/train.yaml`: epochs, batch size, learning rate, Adam betas, loss, logging and sampling intervals, checkpoint paths, evaluation output path, MLflow, and Optuna settings including the concurrent worker limit.
 
 All paths and hyperparameters are read from these files. For local use, copy `.env.example` to `.env` and keep real credentials in `.env` only:
 
@@ -62,7 +61,6 @@ Local MLflow metadata is stored in `experiments/mlflow.db`, with artifacts under
 MLFLOW_TRACKING_URI=https://dagshub.com/<DAGSHUB_USERNAME>/GAN.mlflow
 MLFLOW_TRACKING_USERNAME=<DAGSHUB_USERNAME>
 MLFLOW_TRACKING_PASSWORD=<DAGSHUB_ACCESS_TOKEN>
-MLFLOW_EXPERIMENT_NAME=dcgan-mnist
 ```
 
 The DagsHub token needs write access to the repository. On Kaggle, store it as a Kaggle Secret named `DAGSHUB_TOKEN`; `load_environment()` retrieves known secrets automatically when running on Kaggle.
@@ -126,7 +124,7 @@ uv run train.py --config configs/train.yaml --resume outputs/checkpoints/epoch_0
 uv run tune.py --config configs/train.yaml
 ```
 
-Tuning uses a shared Optuna journal at `experiments/optuna.log`. The best parameters are saved to `experiments/best_params.json`, and final training starts automatically. Add `--skip-final-training` to stop after tuning. To continue a study after an interrupted session:
+Tuning uses a shared Optuna journal at `experiments/optuna.log`. By default, it starts one isolated worker per visible GPU; set `CUDA_VISIBLE_DEVICES` to choose the GPUs or set `tuning.max_parallel_trials` to cap the worker count. Each worker runs independent trials on one GPU. The best parameters are saved to `experiments/best_params.json`, and final training starts automatically on one GPU. Add `--skip-final-training` to stop after tuning. To continue a study after an interrupted session:
 
 ```bash
 uv run tune.py --config configs/train.yaml --resume
@@ -149,14 +147,6 @@ uv run evaluate.py --config configs/train.yaml
 
 Evaluation loads the configured weights, generates 16 samples with seed 42, saves the grid to `outputs/evaluation/generated.png`, and prints the discriminator score summary for generated and real images. To evaluate a resumable checkpoint instead, pass `--checkpoint outputs/checkpoints/latest.pt`.
 
-### Generate images
-
-```bash
-uv run inference.py --config configs/train.yaml
-```
-
-Inference loads `outputs/weights/generator.pth` and `outputs/weights/discriminator.pth`, samples 16 digits in a 4x4 grid with seed 42, scores the fakes, and writes `output/generated.png`. Train the model first, or copy compatible weights into `outputs/weights/`, because weights are not committed.
-
 ## Project structure
 
 ```text
@@ -164,7 +154,6 @@ GAN/
 ├── train.py                  # Training entry point
 ├── tune.py                   # Optuna tuning + final training
 ├── evaluate.py               # Discriminator score evaluation
-├── inference.py              # Grid generation from trained weights
 ├── configs/
 │   ├── data.yaml
 │   ├── model.yaml
@@ -180,8 +169,6 @@ GAN/
 ├── kaggle/                   # Manual Kaggle upload notebook
 ├── experiments/              # MLflow data, Optuna journal, best_params.json
 ├── outputs/                  # Checkpoints, weights, samples, loss curve, history
-├── output/                   # Inference grid (runtime)
-├── GAN_implementation.ipynb  # Original notebook, reference only
 ├── dcgan_training.gif        # Training progression
 ├── pyproject.toml
 ├── requirements.txt
@@ -195,13 +182,13 @@ Checkpoints are saved under `outputs/checkpoints/`:
 - `latest.pt` after each epoch and every configured batch interval
 - `epoch_NNN.pt` at each epoch boundary
 
-Each checkpoint contains both networks, both Adam states, the AMP scaler, RNG state, and the loss history, so `--resume` continues at the exact batch. Final plain state dicts are written to `outputs/weights/generator.pth` and `outputs/weights/discriminator.pth` for inference and evaluation.
+Each checkpoint contains both networks, both Adam states, the AMP scaler, RNG state, and the loss history, so `--resume` continues at the exact batch. Final plain state dicts are written to `outputs/weights/generator.pth` and `outputs/weights/discriminator.pth` for evaluation.
 
 MLflow logs the resolved parameters, per-iteration generator and discriminator losses plus `D(x)` / `D(G(z))` scores, sample images, final tail-mean losses, and the saved weights. Local metadata is in `experiments/mlflow.db`; artifacts are in `experiments/mlruns`. Set `MLFLOW_TRACKING_URI` to a remote MLflow URL to log future runs there instead.
 
 ## Notes
 
-- Trained weights live under `outputs/weights/` and are ignored by git. Train the model or copy compatible weights there before running evaluation or inference from a fresh checkout.
+- Trained weights live under `outputs/weights/` and are ignored by git. Train the model or copy compatible weights there before running evaluation from a fresh checkout.
 - Training with the default paths overwrites `outputs/weights/*.pth`. Use `configs/train.yaml` to point training at a different weights directory when experimenting.
-- `weights_init` keeps the notebook's initialisation: convolutions use `N(0, 0.02)`, batch norms use `N(1, 0.02)`, and batch-norm biases start at zero.
-- `GAN_implementation.ipynb` is a reference for the original training flow and GIF generation, not the supported training entry point.
+- `weights_init` uses the DCGAN initialization: convolutions use `N(0, 0.02)`, batch norms use `N(1, 0.02)`, and batch-norm biases start at zero.
+- `dcgan_training.gif` records the original training progression.

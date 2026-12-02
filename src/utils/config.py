@@ -45,7 +45,6 @@ def _resolve_artifact_paths(config: dict[str, Any], project_root: Path) -> None:
     for section, keys in (
         ("weights", ("generator", "discriminator")),
         ("artifacts", ("loss_curve", "history")),
-        ("inference", ("output_path",)),
         ("evaluation", ("output_path",)),
         ("tuning", ("journal_path", "best_params_path")),
     ):
@@ -65,7 +64,6 @@ def _apply_kaggle_paths(config: dict[str, Any]) -> None:
     for section, keys in (
         ("weights", ("generator", "discriminator")),
         ("artifacts", ("loss_curve", "history")),
-        ("inference", ("output_path",)),
         ("evaluation", ("output_path",)),
     ):
         values = config[section]

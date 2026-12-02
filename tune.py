@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import subprocess
 import sys
 import uuid
@@ -12,9 +13,11 @@ from pathlib import Path
 from typing import Any
 
 import optuna
+import torch
 from optuna.samplers import TPESampler
 from optuna.storages.journal import JournalFileBackend
 
+from src.data.dataset import get_dataset
 from src.tracking.mlflow_utils import load_environment
 from src.tuning.objective import objective
 from src.utils.config import load_pipeline_config
@@ -103,9 +106,181 @@ def _run_final_training(
     subprocess.run(command, cwd=config_path.parent.parent, check=True)
 
 
+def _visible_cuda_devices() -> list[str]:
+    """Return identifiers for CUDA devices visible to this process."""
+    if not torch.cuda.is_available():
+        return []
+    device_count = torch.cuda.device_count()
+    configured_devices = os.environ.get("CUDA_VISIBLE_DEVICES")
+    if configured_devices is None or configured_devices.strip().lower() == "all":
+        return [str(index) for index in range(device_count)]
+    identifiers = [
+        identifier.strip()
+        for identifier in configured_devices.split(",")
+        if identifier.strip()
+    ]
+    return identifiers[:device_count]
+
+
+def _worker_assignments(
+    device_preference: str,
+) -> list[tuple[str | None, str]]:
+    """Assign one isolated worker to each requested or visible GPU."""
+    if device_preference in {"auto", "cuda"}:
+        gpu_ids = _visible_cuda_devices()
+        if gpu_ids:
+            return [(gpu_id, "cuda:0") for gpu_id in gpu_ids]
+        if device_preference == "cuda":
+            raise RuntimeError(
+                "CUDA was requested for tuning, but no CUDA devices are visible."
+            )
+        return [(None, device_preference)]
+
+    if device_preference.startswith("cuda:"):
+        gpu_ids = _visible_cuda_devices()
+        if not gpu_ids:
+            raise RuntimeError(
+                f"CUDA device {device_preference!r} was requested, but no CUDA "
+                "devices are visible."
+            )
+        try:
+            requested_index = int(device_preference.partition(":")[2])
+        except ValueError as error:
+            raise ValueError(
+                f"Invalid CUDA device preference: {device_preference!r}."
+            ) from error
+        if requested_index < 0 or requested_index >= len(gpu_ids):
+            raise ValueError(
+                f"CUDA index {requested_index} is outside the {len(gpu_ids)} "
+                "visible device(s)."
+            )
+        return [(gpu_ids[requested_index], "cuda:0")]
+
+    return [(None, device_preference)]
+
+
+def _run_trial_worker(
+    *,
+    config_path: str,
+    study_name: str,
+    n_trials: int,
+    worker_seed: int,
+    device: str,
+) -> None:
+    """Run a fixed share of a study inside one isolated worker process."""
+    load_environment()
+    resolved_config_path = Path(config_path).resolve()
+    config = load_pipeline_config(resolved_config_path)
+    config["device"] = device
+    storage = _create_storage(Path(config["tuning"]["journal_path"]))
+    study = optuna.load_study(
+        study_name=study_name,
+        storage=storage,
+        sampler=TPESampler(seed=worker_seed),
+    )
+    print(
+        f"worker pid={os.getpid()} device={device} trials={n_trials}",
+        flush=True,
+    )
+    study.optimize(
+        lambda trial: objective(trial, config),
+        n_trials=n_trials,
+        timeout=config["tuning"].get("timeout_seconds"),
+        gc_after_trial=True,
+        catch=(Exception,),
+    )
+
+
+def _run_parallel_trials(
+    *,
+    config_path: Path,
+    config: dict[str, Any],
+    study_name: str,
+    study: optuna.Study,
+    n_trials: int,
+) -> None:
+    """Run Optuna workers in separate processes, one per selected GPU."""
+    assignments = _worker_assignments(str(config["device"]))
+    max_parallel_trials = config["tuning"].get("max_parallel_trials")
+    if max_parallel_trials is not None:
+        max_parallel_trials = int(max_parallel_trials)
+        if max_parallel_trials < 1:
+            raise ValueError("tuning.max_parallel_trials must be at least 1.")
+        assignments = assignments[:max_parallel_trials]
+
+    worker_count = min(len(assignments), n_trials)
+    assignments = assignments[:worker_count]
+    if worker_count > 1:
+        print("Preparing the dataset before starting parallel workers.", flush=True)
+        get_dataset(config["data"])
+    base_trials, extra_trials = divmod(n_trials, worker_count)
+    project_root = config_path.parent.parent
+    worker_script = Path(__file__).resolve()
+    processes: list[subprocess.Popen[bytes]] = []
+    worker_devices: list[str] = []
+
+    try:
+        for worker_index, (gpu_id, device) in enumerate(assignments):
+            worker_trials = base_trials + int(worker_index < extra_trials)
+            worker_device = "cuda:0" if gpu_id is not None else device
+            worker_devices.append(gpu_id if gpu_id is not None else worker_device)
+            environment = os.environ.copy()
+            environment["PYTHONUNBUFFERED"] = "1"
+            if gpu_id is not None:
+                environment["CUDA_VISIBLE_DEVICES"] = gpu_id
+
+            command = [
+                sys.executable,
+                str(worker_script),
+                "--_worker",
+                "--config",
+                str(config_path),
+                "--_study-name",
+                study_name,
+                "--_worker-trials",
+                str(worker_trials),
+                "--_worker-seed",
+                str(int(config["seed"]) + worker_index),
+                "--_worker-device",
+                worker_device,
+            ]
+            print(
+                f"Starting tuning worker {worker_index + 1}/{worker_count} "
+                f"on {worker_devices[-1]} for {worker_trials} trial(s).",
+                flush=True,
+            )
+            processes.append(
+                subprocess.Popen(command, cwd=project_root, env=environment)
+            )
+
+        exit_codes = [process.wait() for process in processes]
+    except BaseException:
+        for process in processes:
+            if process.poll() is None:
+                process.terminate()
+        for process in processes:
+            process.wait()
+        _fail_interrupted_trials(study)
+        raise
+
+    if any(exit_code != 0 for exit_code in exit_codes):
+        _fail_interrupted_trials(study)
+        raise RuntimeError(
+            "One or more Optuna workers exited unsuccessfully: "
+            f"{exit_codes}."
+        )
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Tune and train the MNIST DCGAN.")
     parser.add_argument("--config", default="configs/train.yaml")
+    parser.add_argument("--_worker", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--_study-name", default=None, help=argparse.SUPPRESS)
+    parser.add_argument(
+        "--_worker-trials", type=int, default=None, help=argparse.SUPPRESS
+    )
+    parser.add_argument("--_worker-seed", type=int, default=0, help=argparse.SUPPRESS)
+    parser.add_argument("--_worker-device", default=None, help=argparse.SUPPRESS)
     parser.add_argument("--skip-final-training", action="store_true")
     parser.add_argument(
         "--resume",
@@ -118,6 +293,22 @@ def main() -> None:
         help="Resume a specific Optuna study by its full name.",
     )
     args = parser.parse_args()
+
+    if args._worker:
+        if (
+            args._study_name is None
+            or args._worker_trials is None
+            or args._worker_device is None
+        ):
+            parser.error("Incomplete arguments for an internal tuning worker.")
+        _run_trial_worker(
+            config_path=args.config,
+            study_name=args._study_name,
+            n_trials=args._worker_trials,
+            worker_seed=args._worker_seed,
+            device=args._worker_device,
+        )
+        return
 
     load_environment()
     if args.resume and args.resume_study:
@@ -175,12 +366,12 @@ def main() -> None:
     )
 
     if remaining:
-        study.optimize(
-            lambda trial: objective(trial, config),
+        _run_parallel_trials(
+            config_path=config_path,
+            config=config,
+            study_name=study_name,
+            study=study,
             n_trials=remaining,
-            timeout=tuning_config.get("timeout_seconds"),
-            gc_after_trial=True,
-            catch=(Exception,),
         )
 
     study = optuna.load_study(study_name=study_name, storage=storage)

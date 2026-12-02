@@ -116,7 +116,7 @@ def save_weights(
     generator_path: str | Path,
     discriminator_path: str | Path,
 ) -> tuple[Path, Path]:
-    """Write plain state dicts, the layout inference and evaluation load."""
+    """Write plain state dicts for evaluation."""
     generator_file = Path(generator_path)
     discriminator_file = Path(discriminator_path)
     generator_file.parent.mkdir(parents=True, exist_ok=True)
