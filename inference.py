@@ -28,9 +28,16 @@ def main() -> None:
     generator = build_generator(
         config["model"], int(config["data"]["image_channels"])
     ).to(device)
+    generator_path = Path(config["weights"]["generator"])
+    if not generator_path.is_file():
+        raise SystemExit(
+            f"Generator weights not found at {generator_path}. Train first with "
+            "`python train.py --config configs/train.yaml`, or place compatible "
+            "weights there."
+        )
     generator = load_weights(
         generator,
-        config["weights"]["generator"],
+        generator_path,
         device=device,
     )
     generator.eval()

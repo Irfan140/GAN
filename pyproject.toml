@@ -8,7 +8,6 @@ authors = [
 ]
 requires-python = ">=3.13"
 dependencies = [
-    "kaggle>=2.2.4",
     "matplotlib>=3.8",
     "mlflow>=3.18.0",
     "numpy>=1.26",

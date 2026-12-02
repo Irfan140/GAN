@@ -1,8 +1,8 @@
 """Generator and Discriminator for the MNIST DCGAN.
 
-The layer layout and state-dict keys match the trained weights in ``weights/``.
-A ``.pth`` file stores weights only, so changing these modules requires
-retraining or a compatible checkpoint conversion.
+The layer layout and state-dict keys match the trained weight files written
+under ``outputs/weights/``. A ``.pth`` file stores weights only, so changing
+these modules requires retraining or a compatible checkpoint conversion.
 """
 
 from __future__ import annotations

@@ -7,7 +7,7 @@ outputs/*
 outputs/checkpoints/*
 !outputs/checkpoints/.gitkeep
 output/
-kaggle-output/
+/weights/
 
 # MLflow and Optuna tracking
 experiments/mlruns/
@@ -19,7 +19,6 @@ experiments/optuna.log
 .env
 .env.*
 !.env.example
-kaggle.json
 
 # Python
 __pycache__/

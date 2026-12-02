@@ -30,8 +30,8 @@ sample_dir: outputs/samples
 checkpoint_dir: outputs/checkpoints
 
 weights:
-  generator: weights/generator.pth
-  discriminator: weights/discriminator.pth
+  generator: outputs/weights/generator.pth
+  discriminator: outputs/weights/discriminator.pth
 
 artifacts:
   loss_curve: outputs/loss_curve.png

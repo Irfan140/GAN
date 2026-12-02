@@ -15,7 +15,7 @@ Training uses the MNIST training split with two preprocessing steps:
 - Resize each image to 64x64.
 - Convert to a tensor and normalise from `[0, 1]` to `[-1, 1]`.
 
-The Generator maps a 100-dimensional latent vector to a 1x64x64 image with `ConvTranspose2d`, `BatchNorm2d`, `ReLU`, and a final `Tanh`. The Discriminator uses `Conv2d`, `LeakyReLU(0.2)`, and a final `Sigmoid`. The state-dict keys are compatible with the committed `weights/generator.pth` and `weights/discriminator.pth`.
+The Generator maps a 100-dimensional latent vector to a 1x64x64 image with `ConvTranspose2d`, `BatchNorm2d`, `ReLU`, and a final `Tanh`. The Discriminator uses `Conv2d`, `LeakyReLU(0.2)`, and a final `Sigmoid`. Trained state dicts are written to `outputs/weights/` and are not committed to the repository.
 
 The adversarial loop follows the notebook order: update D on a real batch, update D on a generated batch, then update G through the updated discriminator. Both networks use binary cross-entropy.
 
@@ -40,7 +40,7 @@ The GAN trains in one process on one GPU. The D and G updates are inherently seq
 | `python train.py` | One GPU, or CPU when CUDA is unavailable | Runs the configured training session |
 | `python tune.py` | One GPU per trial, trials run sequentially | Runs Optuna trials, then trains the best configuration |
 | `python evaluate.py` | One GPU, or CPU | Generates samples and scores them with the discriminator |
-| `python inference.py` | CPU | Generates `output/generated.png` from the committed weights |
+| `python inference.py` | CPU | Generates `output/generated.png` from the trained weights in `outputs/weights/` |
 
 The default config trains for five epochs. Tuning runs 20 trials with ten epochs per trial and then runs the final five-epoch training. Best parameters are saved to `experiments/best_params.json`.
 
@@ -65,11 +65,11 @@ MLFLOW_TRACKING_PASSWORD=<DAGSHUB_ACCESS_TOKEN>
 MLFLOW_EXPERIMENT_NAME=dcgan-mnist
 ```
 
-The DagsHub token needs write access to the repository. On Kaggle, store it as a Kaggle Secret named `DAGSHUB_TOKEN`; `load_environment()` retrieves known secrets automatically when running on Kaggle. If the Kaggle CLI needs authentication, add a `KAGGLE_API_TOKEN` secret as well.
+The DagsHub token needs write access to the repository. On Kaggle, store it as a Kaggle Secret named `DAGSHUB_TOKEN`; `load_environment()` retrieves known secrets automatically when running on Kaggle.
 
 ## Run on Kaggle
 
-The notebook clones this GitHub repository, installs dependencies, reads the configs, runs Optuna tuning, trains the best configuration, and evaluates the result. Kaggle must be able to clone the repository; make it public or configure GitHub authentication for the notebook.
+Upload `kaggle/kaggle_train.ipynb` manually through the Kaggle notebook UI; no Kaggle CLI setup is required. The notebook clones this GitHub repository, installs dependencies, reads the configs, runs Optuna tuning, trains the best configuration, and evaluates the result. Push code changes to GitHub before running the notebook, and make the repository public or configure GitHub authentication for the clone.
 
 1. Open the Kaggle Notebook editor and select **File → Import Notebook**.
 2. Import `kaggle/kaggle_train.ipynb` from your computer.
@@ -95,15 +95,7 @@ For a single fixed-parameter run, use this command instead:
 !python GAN/train.py --config GAN/configs/train.yaml
 ```
 
-Kaggle writes runtime artifacts under `/kaggle/working`: checkpoints in `/kaggle/working/outputs/checkpoints`, weights in `/kaggle/working/weights`, and sample grids in `/kaggle/working/outputs/samples`. The path rewrite is automatic when `KAGGLE_KERNEL_RUN_TYPE` or `KAGGLE_URL_BASE` is set.
-
-A push-ready script kernel is also available:
-
-```bash
-kaggle kernels push -p kaggle
-kaggle kernels status irfan140/gan-dcgan-training
-kaggle kernels output irfan140/gan-dcgan-training -p kaggle-output
-```
+Kaggle writes runtime artifacts under `/kaggle/working`: checkpoints in `/kaggle/working/outputs/checkpoints`, trained weights in `/kaggle/working/outputs/weights`, and sample grids in `/kaggle/working/outputs/samples`. The path rewrite is automatic when `KAGGLE_KERNEL_RUN_TYPE` or `KAGGLE_URL_BASE` is set.
 
 ## Local commands
 
@@ -119,7 +111,7 @@ uv sync
 uv run train.py --config configs/train.yaml
 ```
 
-Training writes `weights/generator.pth` and `weights/discriminator.pth`, resumable checkpoints to `outputs/checkpoints/`, fixed-noise grids to `outputs/samples/`, a loss curve to `outputs/loss_curve.png`, and per-iteration losses to `outputs/history.json`.
+Training writes `outputs/weights/generator.pth` and `outputs/weights/discriminator.pth`, resumable checkpoints to `outputs/checkpoints/`, fixed-noise grids to `outputs/samples/`, a loss curve to `outputs/loss_curve.png`, and per-iteration losses to `outputs/history.json`.
 
 Resume from `outputs/checkpoints/latest.pt` or a specific checkpoint:
 
@@ -163,7 +155,7 @@ Evaluation loads the configured weights, generates 16 samples with seed 42, save
 uv run inference.py --config configs/train.yaml
 ```
 
-Inference loads `weights/generator.pth` and `weights/discriminator.pth`, samples 16 digits in a 4x4 grid with seed 42, scores the fakes, and writes `output/generated.png`.
+Inference loads `outputs/weights/generator.pth` and `outputs/weights/discriminator.pth`, samples 16 digits in a 4x4 grid with seed 42, scores the fakes, and writes `output/generated.png`. Train the model first, or copy compatible weights into `outputs/weights/`, because weights are not committed.
 
 ## Project structure
 
@@ -172,7 +164,7 @@ GAN/
 ├── train.py                  # Training entry point
 ├── tune.py                   # Optuna tuning + final training
 ├── evaluate.py               # Discriminator score evaluation
-├── inference.py              # Grid generation from committed weights
+├── inference.py              # Grid generation from trained weights
 ├── configs/
 │   ├── data.yaml
 │   ├── model.yaml
@@ -185,10 +177,9 @@ GAN/
 │   ├── tracking/             # MLflow and credential loading
 │   ├── tuning/               # Optuna objective
 │   └── utils/                # Config, device, seed, process helpers
-├── kaggle/                   # Notebook and push-ready kernel
+├── kaggle/                   # Manual Kaggle upload notebook
 ├── experiments/              # MLflow data, Optuna journal, best_params.json
-├── outputs/                  # Checkpoints, samples, loss curve, history
-├── weights/                  # Committed inference weights
+├── outputs/                  # Checkpoints, weights, samples, loss curve, history
 ├── output/                   # Inference grid (runtime)
 ├── GAN_implementation.ipynb  # Original notebook, reference only
 ├── dcgan_training.gif        # Training progression
@@ -204,13 +195,13 @@ Checkpoints are saved under `outputs/checkpoints/`:
 - `latest.pt` after each epoch and every configured batch interval
 - `epoch_NNN.pt` at each epoch boundary
 
-Each checkpoint contains both networks, both Adam states, the AMP scaler, RNG state, and the loss history, so `--resume` continues at the exact batch. Final plain state dicts are written to `weights/generator.pth` and `weights/discriminator.pth` for inference and evaluation.
+Each checkpoint contains both networks, both Adam states, the AMP scaler, RNG state, and the loss history, so `--resume` continues at the exact batch. Final plain state dicts are written to `outputs/weights/generator.pth` and `outputs/weights/discriminator.pth` for inference and evaluation.
 
 MLflow logs the resolved parameters, per-iteration generator and discriminator losses plus `D(x)` / `D(G(z))` scores, sample images, final tail-mean losses, and the saved weights. Local metadata is in `experiments/mlflow.db`; artifacts are in `experiments/mlruns`. Set `MLFLOW_TRACKING_URI` to a remote MLflow URL to log future runs there instead.
 
 ## Notes
 
-- The committed weights are tied to the model architecture in `src/models/dcgan.py` and the 64x64 input size. Keep them in sync if you change the networks.
-- Training with the default paths overwrites `weights/*.pth`. Use `configs/train.yaml` to point training at a different weights directory when experimenting.
+- Trained weights live under `outputs/weights/` and are ignored by git. Train the model or copy compatible weights there before running evaluation or inference from a fresh checkout.
+- Training with the default paths overwrites `outputs/weights/*.pth`. Use `configs/train.yaml` to point training at a different weights directory when experimenting.
 - `weights_init` keeps the notebook's initialisation: convolutions use `N(0, 0.02)`, batch norms use `N(1, 0.02)`, and batch-norm biases start at zero.
 - `GAN_implementation.ipynb` is a reference for the original training flow and GIF generation, not the supported training entry point.
