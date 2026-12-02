@@ -1,18 +1,15 @@
-# Kaggle entry point for train.py.
+# Kaggle entry point for the MNIST DCGAN.
 #
 #   kaggle kernels push -p kaggle
 #   kaggle kernels status irfan140/gan-dcgan-training
 #   kaggle kernels output irfan140/gan-dcgan-training -p kaggle-output
 #
-# This clones the repo (so push your changes to GitHub first) and trains on the
-# T4 with the arguments below. Everything worth keeping - weights, checkpoints,
-# samples - is written under /kaggle/working, which Kaggle saves with the
-# notebook version.
+# The kernel clones this repository, installs the direct dependencies, tunes
+# with Optuna, and trains the best configuration. Runtime artifacts are written
+# under /kaggle/working (checkpoints, weights, samples).
 #
-# To continue a run in a later session: download /kaggle/working/checkpoints,
-# upload it as a Kaggle dataset, then add
-#   "--resume", "/kaggle/input/<dataset>/latest.pt"
-# to ARGS.
+# Optional: attach a DAGSHUB_TOKEN Kaggle Secret for remote MLflow tracking.
+# Without it, MLflow stores runs locally in the cloned repository.
 
 import os
 import subprocess
@@ -23,33 +20,44 @@ REPO = "https://github.com/Irfan140/GAN.git"
 SRC = Path("/kaggle/working/GAN")
 WORK = Path("/kaggle/working")
 
-ARGS = [
-    "--epochs", "20",
-    "--batch-size", "128",
-    "--num-workers", "4",
-    "--device", "cuda",
-    "--amp",
-    "--data-path", str(WORK / "data"),
-    "--weights-dir", str(WORK / "weights"),
-    "--output-dir", str(WORK / "output"),
-    "--checkpoint-dir", str(WORK / "checkpoints"),
-    # Drop these two lines if you have not added WANDB_API_KEY to Kaggle secrets.
-    "--wandb-project", "gan-dcgan",
-    "--wandb-run-name", "kaggle-t4",
-]
 
-
-def run(cmd: list[str]) -> None:
-    print("+", " ".join(cmd), flush=True)
-    subprocess.run(cmd, check=True)
+def run(command: list[str]) -> None:
+    print("+", " ".join(command), flush=True)
+    subprocess.run(command, check=True)
 
 
 if not SRC.exists():
     run(["git", "clone", "--depth", "1", REPO, str(SRC)])
 
-# Kaggle images usually ship wandb, but installing is cheap and keeps this
-# working if the base image changes.
-run([sys.executable, "-m", "pip", "install", "-q", "--no-input", "wandb"])
+run(
+    [
+        sys.executable,
+        "-m",
+        "pip",
+        "install",
+        "-q",
+        "--no-input",
+        "-r",
+        str(SRC / "requirements.txt"),
+    ]
+)
 
 os.chdir(SRC)
-run([sys.executable, "train.py", *ARGS])
+run(
+    [
+        sys.executable,
+        str(SRC / "tune.py"),
+        "--config",
+        str(SRC / "configs" / "train.yaml"),
+    ]
+)
+run(
+    [
+        sys.executable,
+        str(SRC / "evaluate.py"),
+        "--config",
+        str(SRC / "configs" / "train.yaml"),
+        "--checkpoint",
+        str(WORK / "outputs" / "checkpoints" / "latest.pt"),
+    ]
+)

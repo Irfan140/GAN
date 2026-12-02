@@ -1,0 +1,68 @@
+# Main training configuration. GAN training is single-process and single-GPU.
+experiment_name: dcgan-mnist
+seed: 1
+device: auto
+
+data_config: configs/data.yaml
+model_config: configs/model.yaml
+
+epochs: 5
+batch_size: 128
+learning_rate: 2.0e-4
+beta1: 0.5
+beta2: 0.999
+loss: bce
+amp: true
+real_label: 1.0
+fake_label: 0.0
+
+log_every: 50
+sample_every: 500
+sample_count: 64
+sample_grid_rows: 8
+checkpoint_every: 500
+max_batches: 0
+tail_iterations: 100
+resume: null
+
+output_dir: outputs
+sample_dir: outputs/samples
+checkpoint_dir: outputs/checkpoints
+
+weights:
+  generator: weights/generator.pth
+  discriminator: weights/discriminator.pth
+
+artifacts:
+  loss_curve: outputs/loss_curve.png
+  history: outputs/history.json
+
+inference:
+  num_samples: 16
+  grid_rows: 4
+  seed: 42
+  output_path: output/generated.png
+
+evaluation:
+  num_samples: 16
+  grid_rows: 4
+  seed: 42
+  real_batch_size: 128
+  output_path: outputs/evaluation/generated.png
+
+mlflow:
+  enabled: true
+  tracking_uri: ./experiments/mlruns
+  experiment_name: dcgan-mnist
+
+tuning:
+  n_trials: 20
+  epochs: 10
+  study_name: dcgan-tuning
+  journal_path: experiments/optuna.log
+  best_params_path: experiments/best_params.json
+  timeout_seconds: null
+  learning_rate_min: 1.0e-4
+  learning_rate_max: 4.0e-4
+  beta1_values: [0.0, 0.5]
+  batch_sizes: [64, 128, 256]

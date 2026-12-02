@@ -1,0 +1,12 @@
+# MNIST is downloaded by torchvision into data_dir.
+dataset: mnist
+data_dir: data/mnist
+kaggle_data_dir: /kaggle/working/data/mnist
+kaggle_output_dir: /kaggle/working
+image_size: 64
+image_channels: 1
+num_workers: 2
+pin_memory: true
+download: true
+normalize_mean: [0.5]
+normalize_std: [0.5]

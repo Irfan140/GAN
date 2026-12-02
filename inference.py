@@ -1,63 +1,95 @@
-# GAN inference: generate images from the trained generator
-# Run with: uv run inferance.py
-# Output: output/generated.png (16 images, 4x4 grid)
+"""Generate a 4x4 grid of digits from the trained generator."""
 
+from __future__ import annotations
+
+import argparse
 from pathlib import Path
 
+import matplotlib
+import matplotlib.pyplot as plt
 import torch
 import torchvision.utils as vutils
-import matplotlib.pyplot as plt
-from model import Generator, Discriminator, load_weights, Z_DIM
 
-# Resolve paths against this file, not the current working directory,
-# so the script works no matter where it is launched from
-BASE_DIR = Path(__file__).resolve().parent
-WEIGHTS_DIR = BASE_DIR / "weights"
-OUTPUT_DIR = BASE_DIR / "output"
-OUTPUT_PATH = OUTPUT_DIR / "generated.png"
+from src.evaluation.samples import generate_images, sample_latent
+from src.models.dcgan import build_discriminator, build_generator
+from src.training.checkpoint import load_weights
+from src.utils.config import load_pipeline_config
 
-# CPU is enough for inference, generating 16 images takes seconds
-device = torch.device("cpu")
 
-# 1. Create the generator with the same shape as training
-netG = Generator().to(device)
-netG = load_weights(netG, WEIGHTS_DIR / "generator.pth", device)
-netG.eval()
-print("Generator loaded")
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Generate digits with the DCGAN.")
+    parser.add_argument("--config", default="configs/train.yaml")
+    args = parser.parse_args()
 
-# 2. Optional: load the discriminator only to score the fake images
-# You do not need it to generate images, this is just a check.
-try:
-    netD = Discriminator().to(device)
-    netD = load_weights(netD, WEIGHTS_DIR / "discriminator.pth", device)
-    netD.eval()
-    print("Discriminator loaded")
-except Exception as e:
-    print("Discriminator not loaded, skipping score check:", e)
-    netD = None
+    config = load_pipeline_config(args.config)
+    inference_config = dict(config["inference"])
+    device = torch.device("cpu")
 
-# 3. Make random noise, same shape as training: (16, 100, 1, 1)
-torch.manual_seed(42)
-noise = torch.randn(16, Z_DIM, 1, 1, device=device)
+    generator = build_generator(
+        config["model"], int(config["data"]["image_channels"])
+    ).to(device)
+    generator = load_weights(
+        generator,
+        config["weights"]["generator"],
+        device=device,
+    )
+    generator.eval()
+    print("Generator loaded")
 
-# 4. Generate, no gradients needed for inference
-with torch.no_grad():
-    fake_images = netG(noise)
-    if netD is not None:
-        scores = netD(fake_images)
+    try:
+        discriminator = build_discriminator(
+            config["model"], int(config["data"]["image_channels"])
+        ).to(device)
+        discriminator = load_weights(
+            discriminator,
+            config["weights"]["discriminator"],
+            device=device,
+        )
+        discriminator.eval()
+        print("Discriminator loaded")
+    except Exception as error:
+        print("Discriminator not loaded, skipping score check:", error)
+        discriminator = None
+
+    noise = sample_latent(
+        count=int(inference_config["num_samples"]),
+        z_dim=int(config["model"]["z_dim"]),
+        device=device,
+        seed=int(inference_config["seed"]),
+    )
+    fake_images = generate_images(generator, noise)
+    if discriminator is not None:
+        with torch.no_grad():
+            scores = discriminator(fake_images)
         print("Discriminator score for fake images (0 = fake, 1 = real):")
         print("Mean score:", float(scores.mean()))
 
-# 5. Save as one grid image, normalize because output is Tanh (-1 to 1)
-# save_image does not create missing folders, so make sure it exists first
-OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
-vutils.save_image(fake_images, OUTPUT_PATH, nrow=4, normalize=True)
-print("Saved to", OUTPUT_PATH)
+    output_path = Path(inference_config["output_path"])
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    vutils.save_image(
+        fake_images,
+        output_path,
+        nrow=int(inference_config["grid_rows"]),
+        normalize=True,
+    )
+    print("Saved to", output_path)
 
-# 6. Show it
-grid = vutils.make_grid(fake_images, nrow=4, normalize=True).cpu()
-plt.figure(figsize=(8, 8))
-plt.axis("off")
-plt.title("Generated digits")
-plt.imshow(grid[0], cmap="gray")
-plt.show()
+    grid = vutils.make_grid(
+        fake_images.detach().cpu(),
+        nrow=int(inference_config["grid_rows"]),
+        normalize=True,
+    )
+    figure, axes = plt.subplots(figsize=(8, 8))
+    axes.axis("off")
+    axes.set_title("Generated digits")
+    if grid.shape[0] == 1:
+        axes.imshow(grid[0].numpy(), cmap="gray")
+    else:
+        axes.imshow(grid.permute(1, 2, 0).numpy())
+    if matplotlib.get_backend().lower() not in {"agg", "pdf", "svg", "ps"}:
+        plt.show()
+    plt.close(figure)
+
+
+if __name__ == "__main__":
+    main()

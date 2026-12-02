@@ -1,0 +1,9 @@
+# DCGAN architecture. The checkpoint layout expects these dimensions.
+name: dcgan-mnist
+z_dim: 100
+generator_features: 64
+discriminator_features: 64
+leaky_relu_slope: 0.2
+init_conv_std: 0.02
+init_batchnorm_mean: 1.0
+init_batchnorm_std: 0.02

@@ -1,8 +1,4 @@
-"""The run state container: per-iteration losses.
-
-Kept separate from Config because it is mutable and serialized into
-checkpoints, while Config is frozen and describes how to train.
-"""
+"""Mutable training history shared by checkpoints, plots, and tuning."""
 
 from __future__ import annotations
 
@@ -11,7 +7,7 @@ from dataclasses import dataclass, field
 
 @dataclass
 class History:
-    """Per-iteration losses, kept for plotting, resuming, and W&B summaries."""
+    """Per-iteration losses and discriminator scores."""
 
     g_loss: list[float] = field(default_factory=list)
     d_loss: list[float] = field(default_factory=list)
