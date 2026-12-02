@@ -15,7 +15,7 @@ Training uses the MNIST training split with two preprocessing steps:
 - Resize each image to 64x64.
 - Convert to a tensor and normalise from `[0, 1]` to `[-1, 1]`.
 
-The Generator maps a 100-dimensional latent vector to a 1x64x64 image with `ConvTranspose2d`, `BatchNorm2d`, `ReLU`, and a final `Tanh`. The Discriminator uses `Conv2d`, `LeakyReLU(0.2)`, and a final `Sigmoid`. Trained state dicts are written to `outputs/weights/` and are not committed to the repository.
+The Generator maps a 100-dimensional latent vector to a 1x64x64 image with `ConvTranspose2d`, `BatchNorm2d`, `ReLU`, and a final `Tanh`. The Discriminator returns logits; `BCEWithLogitsLoss` combines sigmoid and binary cross-entropy for numerically stable AMP training. Trained state dicts are written to `outputs/weights/` and are not committed to the repository.
 
 The adversarial loop updates D on a real batch, updates D on a generated batch, then updates G through the updated discriminator. Both networks use binary cross-entropy.
 

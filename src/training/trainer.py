@@ -191,7 +191,7 @@ class GANTrainer:
             output = netD(real)
             errD_real = self.criterion(output, label)
         self.scaler.scale(errD_real).backward()
-        d_x = output.mean().item()
+        d_x = torch.sigmoid(output.float()).mean().item()
 
         # (2) Update D on a fake batch: minimise log D(G(z))
         noise = torch.randn(
@@ -203,7 +203,7 @@ class GANTrainer:
             label.fill_(self.fake_label)
             errD_fake = self.criterion(output, label)
         self.scaler.scale(errD_fake).backward()
-        d_g_z1 = output.mean().item()
+        d_g_z1 = torch.sigmoid(output.float()).mean().item()
         errD = errD_real + errD_fake
         self.scaler.step(self.optimizer_discriminator)
 
@@ -214,7 +214,7 @@ class GANTrainer:
             output = netD(fake)
             errG = self.criterion(output, label)
         self.scaler.scale(errG).backward()
-        d_g_z2 = output.mean().item()
+        d_g_z2 = torch.sigmoid(output.float()).mean().item()
         self.scaler.step(self.optimizer_generator)
         self.scaler.update()
 

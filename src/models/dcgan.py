@@ -74,11 +74,10 @@ class Discriminator(nn.Module):
             nn.LeakyReLU(leaky_relu_slope, inplace=True),
             # output layer
             nn.Conv2d(features * 8, 1, 4, 1, 0, bias=False),
-            nn.Sigmoid(),
         )
 
     def forward(self, images: torch.Tensor) -> torch.Tensor:
-        """Return one real-image probability per input image."""
+        """Return one real-image logit per input image."""
         return self.main(images).view(-1, 1).squeeze(1)
 
 

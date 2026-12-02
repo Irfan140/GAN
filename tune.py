@@ -18,7 +18,7 @@ from optuna.samplers import TPESampler
 from optuna.storages.journal import JournalFileBackend
 
 from src.data.dataset import get_dataset
-from src.tracking.mlflow_utils import load_environment
+from src.tracking.mlflow_utils import MLflowTracker, load_environment
 from src.tuning.objective import objective
 from src.utils.config import load_pipeline_config
 
@@ -210,6 +210,14 @@ def _run_parallel_trials(
 
     worker_count = min(len(assignments), n_trials)
     assignments = assignments[:worker_count]
+    if worker_count > 1 and bool(config["mlflow"]["enabled"]):
+        tracker_config = dict(config["mlflow"])
+        print("Initializing MLflow before starting parallel workers.", flush=True)
+        MLflowTracker(
+            enabled=True,
+            tracking_uri=tracker_config.get("tracking_uri"),
+            experiment_name=f"{tracker_config['experiment_name']}-tuning",
+        )
     if worker_count > 1:
         print("Preparing the dataset before starting parallel workers.", flush=True)
         get_dataset(config["data"])

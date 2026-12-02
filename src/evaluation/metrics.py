@@ -10,7 +10,8 @@ from torch import nn
 @torch.no_grad()
 def score_images(discriminator: nn.Module, images: torch.Tensor) -> np.ndarray:
     """Return discriminator probabilities for a batch of images."""
-    return discriminator(images).detach().cpu().numpy()
+    logits = discriminator(images)
+    return torch.sigmoid(logits.float()).detach().cpu().numpy()
 
 
 def summarize_scores(scores: np.ndarray) -> dict[str, float]:
