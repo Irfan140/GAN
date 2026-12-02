@@ -1,4 +1,4 @@
-"""MLflow tracking with local SQLite storage and optional remote servers."""
+"""MLflow tracking with local or remote storage."""
 
 from __future__ import annotations
 
@@ -13,7 +13,6 @@ SECRET_NAMES = (
     "MLFLOW_TRACKING_URI",
     "MLFLOW_TRACKING_USERNAME",
     "MLFLOW_TRACKING_PASSWORD",
-    "DAGSHUB_TOKEN",
 )
 _WARNED_TRACKING_FAILURE = False
 
@@ -27,19 +26,6 @@ def load_environment(env_file: str | Path = ".env") -> None:
     else:
         load_dotenv(dotenv_path=env_file, override=False)
     _load_kaggle_secrets()
-    _apply_dagshub_token()
-
-
-def _apply_dagshub_token() -> None:
-    """Use DAGSHUB_TOKEN as the MLflow password for a DagsHub tracking URI."""
-    token = os.getenv("DAGSHUB_TOKEN")
-    tracking_uri = os.getenv("MLFLOW_TRACKING_URI", "")
-    if (
-        token
-        and "dagshub.com" in tracking_uri
-        and not os.getenv("MLFLOW_TRACKING_PASSWORD")
-    ):
-        os.environ["MLFLOW_TRACKING_PASSWORD"] = token
 
 
 def _load_kaggle_secrets() -> None:
@@ -154,9 +140,18 @@ class MLflowTracker:
     def _disable_tracking(self, operation: str, error: Exception) -> None:
         """Disable tracking for this run after a tracking service failure."""
         global _WARNED_TRACKING_FAILURE
+        remote_tracking = bool(
+            self.tracking_uri
+            and urlsplit(self.tracking_uri).scheme in {"http", "https", "databricks"}
+        )
         if not _WARNED_TRACKING_FAILURE:
+            response = (
+                "failing this run"
+                if remote_tracking
+                else "continuing without tracking"
+            )
             warnings.warn(
-                f"MLflow {operation} failed; continuing without tracking for this "
+                f"MLflow {operation} failed; {response} for this "
                 f"run: {type(error).__name__}: {error}",
                 stacklevel=2,
             )
@@ -169,6 +164,11 @@ class MLflowTracker:
                 self._mlflow.end_run()
             except Exception:
                 pass
+        if remote_tracking:
+            raise RuntimeError(
+                f"Remote MLflow {operation} failed; refusing to continue this run "
+                "without tracking. Check the tracking URI and credentials."
+            ) from error
 
     def start_run(self) -> None:
         """Start a run if tracking is enabled."""

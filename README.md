@@ -1,6 +1,6 @@
 # MNIST DCGAN
 
-A modular PyTorch DCGAN that generates 64x64 grayscale handwritten digits from a 100-dimensional latent vector. It trains on MNIST, tunes hyperparameters with Optuna, saves checkpoints, and logs runs to local MLflow or a remote MLflow server such as DagsHub.
+A modular PyTorch DCGAN that generates 64x64 grayscale handwritten digits from a 100-dimensional latent vector. It trains on MNIST, tunes hyperparameters with Optuna, saves checkpoints, and logs runs to the project's DagsHub MLflow server.
 
 ![DCGAN training progression](dcgan_training.gif)
 
@@ -49,21 +49,21 @@ The default config trains for five epochs. Tuning runs 20 trials with ten epochs
 - `configs/model.yaml`: latent dimension, network widths, LeakyReLU slope, and weight initialisation.
 - `configs/train.yaml`: epochs, batch size, learning rate, Adam betas, loss, logging and sampling intervals, checkpoint paths, evaluation output path, MLflow, and Optuna settings including the concurrent worker limit.
 
-All paths and hyperparameters are read from these files. For local use, copy `.env.example` to `.env` and keep real credentials in `.env` only:
+All paths and hyperparameters are read from these files. For DagsHub tracking, copy `.env.example` to `.env` and put real credentials in `.env` only:
 
 ```bash
 cp .env.example .env
 ```
 
-Local MLflow metadata is stored in `experiments/mlflow.db`, with artifacts under `experiments/mlruns`. To use a remote MLflow server, override the tracking URI and credentials:
+MLflow defaults to the [DagsHub tracking server](https://dagshub.com/irfanmehmud140/GAN.mlflow). Copy `.env.example` to `.env` and put your DagsHub access token in `MLFLOW_TRACKING_PASSWORD`:
 
 ```dotenv
-MLFLOW_TRACKING_URI=https://dagshub.com/<DAGSHUB_USERNAME>/GAN.mlflow
-MLFLOW_TRACKING_USERNAME=<DAGSHUB_USERNAME>
+MLFLOW_TRACKING_URI=https://dagshub.com/irfanmehmud140/GAN.mlflow
+MLFLOW_TRACKING_USERNAME=irfanmehmud140
 MLFLOW_TRACKING_PASSWORD=<DAGSHUB_ACCESS_TOKEN>
 ```
 
-The DagsHub token needs write access to the repository. On Kaggle, store it as a Kaggle Secret named `DAGSHUB_TOKEN`; `load_environment()` retrieves known secrets automatically when running on Kaggle.
+The token needs write access to the repository. The tuning runs are in the `dcgan-mnist-tuning` experiment; final training runs are in `dcgan-mnist`. A remote tracking failure fails the training run or tuning trial instead of silently leaving it out of the dashboard. For local-only tracking, change `MLFLOW_TRACKING_URI` to `./experiments/mlruns`.
 
 ## Run on Kaggle
 
@@ -72,7 +72,7 @@ Upload `kaggle/kaggle_train.ipynb` manually through the Kaggle notebook UI; no K
 1. Open the Kaggle Notebook editor and select **File → Import Notebook**.
 2. Import `kaggle/kaggle_train.ipynb` from your computer.
 3. In notebook settings, enable **Internet** and select the **GPU T4 x1** accelerator.
-4. Under **Add-ons → Secrets**, attach `DAGSHUB_TOKEN` if you want remote MLflow tracking. This is optional; local MLflow works without it.
+4. Under **Add-ons → Secrets**, add and attach `MLFLOW_TRACKING_PASSWORD` with your DagsHub access token. Remote tracking is required by the notebook.
 5. Confirm the GitHub clone URL in the notebook, then choose **Run All**.
 
 The tuning cell runs Optuna and then the final training stage:
@@ -184,7 +184,7 @@ Checkpoints are saved under `outputs/checkpoints/`:
 
 Each checkpoint contains both networks, both Adam states, the AMP scaler, RNG state, and the loss history, so `--resume` continues at the exact batch. Final plain state dicts are written to `outputs/weights/generator.pth` and `outputs/weights/discriminator.pth` for evaluation.
 
-MLflow logs the resolved parameters, per-iteration generator and discriminator losses plus `D(x)` / `D(G(z))` scores, sample images, final tail-mean losses, and the saved weights. Local metadata is in `experiments/mlflow.db`; artifacts are in `experiments/mlruns`. Set `MLFLOW_TRACKING_URI` to a remote MLflow URL to log future runs there instead.
+MLflow logs the resolved parameters, per-iteration generator and discriminator losses plus `D(x)` / `D(G(z))` scores, sample images, final tail-mean losses, and saved weights to DagsHub. Tuning trials appear in the `dcgan-mnist-tuning` experiment; final training appears in `dcgan-mnist`.
 
 ## Notes
 

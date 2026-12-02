@@ -46,8 +46,8 @@ evaluation:
 
 mlflow:
   enabled: true
-  tracking_uri: ./experiments/mlruns
-  experiment_name: dcgan-mnist
+  tracking_uri: https://dagshub.com/irfanmehmud140/GAN.mlflow
+  experiment_name: dcgan-mnist-v1
 
 tuning:
   n_trials: 20
